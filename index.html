@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>متجر الهدايا</title>
+<style>
+:root{--ink:#1e1b4b;--muted:#64748b;--line:#e2e8f0;--brand:#5b21b6;--accent:#e11d48;--bg:#f8f7ff;--card:#fff}
+*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',Tahoma,sans-serif}
+body{background:var(--bg);color:var(--ink);font-size:15px;line-height:1.5}
+button,input,select,textarea{font:inherit}
+.nav{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid var(--line);padding:.6rem .9rem;display:flex;justify-content:space-between;align-items:center}
+.brand{font-weight:800;color:var(--brand);font-size:1.1rem}
+.btn{background:var(--brand);color:#fff;border:0;border-radius:10px;padding:.5rem .9rem;font-weight:700;cursor:pointer}
+.btn.alt{background:#ede9fe;color:var(--brand)}.btn.red{background:#fee2e2;color:#be123c}.btn.sm{padding:.3rem .6rem;font-size:.8rem}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #a78bfa;outline-offset:1px}
+main{max-width:1000px;margin:0 auto;padding:.8rem}
+input,select,textarea{width:100%;border:1px solid #cbd5e1;border-radius:10px;padding:.5rem .7rem;background:#fff}
+.row{display:flex;gap:.5rem;margin-bottom:.6rem}
+.pills{display:flex;gap:.4rem;overflow-x:auto;padding-bottom:.5rem;margin-bottom:.6rem}
+.pill{white-space:nowrap;border:1px solid #ddd6fe;background:#fff;border-radius:99px;padding:.3rem .8rem;cursor:pointer;font-weight:600}
+.pill.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:.7rem}
+@media(min-width:720px){.grid{grid-template-columns:repeat(4,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.card img{width:100%;height:125px;object-fit:cover;background:#ede9fe}
+.card .b{padding:.5rem .6rem;flex:1}.card h3{font-size:.9rem}.card p{font-size:.75rem;color:var(--muted)}
+.card .f{padding:.5rem .6rem;display:flex;justify-content:space-between;align-items:center}
+.price{font-weight:800;color:var(--accent)}
+.sheet{position:fixed;inset:0;background:rgba(30,27,75,.5);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet[hidden]{display:none}
+.panel{background:#fff;width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:1rem}
+.panel h2{margin-bottom:.6rem;font-size:1.05rem}
+.line{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.45rem 0;border-bottom:1px solid var(--line)}
+.qty{display:flex;align-items:center;gap:.4rem}.qty button{width:28px;height:28px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer}
+label{display:block;font-size:.8rem;font-weight:700;margin:.5rem 0 .2rem}
+.box{background:#fff;border:1px solid var(--line);border-radius:12px;padding:.7rem;margin-bottom:.6rem}
+.tabs{display:flex;gap:.4rem;margin-bottom:.7rem}
+.err{color:#be123c;font-size:.85rem;margin-top:.4rem}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:.5rem 1rem;border-radius:99px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:30}
+#toast.on{opacity:1}
+.empty{grid-column:1/-1;text-align:center;color:var(--muted);padding:1.5rem}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="nav">
+  <span class="brand">🎁 متجر الهدايا</span>
+  <button class="btn" data-act="cart">🛒 السلة (<span id="cartN">0</span>)</button>
+</header>
+
+<main>
+  <section id="store">
+    <div class="row"><input id="q" type="search" placeholder="ابحث عن هدية..."><select id="sort" style="width:auto"><option value="">الأحدث</option><option value="asc">الأرخص</option><option value="desc">الأغلى</option></select></div>
+    <div class="pills" id="pills"></div>
+    <div class="grid" id="grid"></div>
+  </section>
+  <section id="admin" hidden></section>
+</main>
+
+<div class="sheet" id="sheet" hidden><div class="panel" id="panel"></div></div>
+<div id="toast" role="status"></div>
+
+<script>addEventListener("error",function(e){var g=document.getElementById("grid");if(g)g.textContent="خطأ: "+(e.message||"فشل تحميل مكتبة Firebase")},true)</script>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getFirestore,collection,onSnapshot,addDoc,updateDoc,deleteDoc,doc,query,orderBy,serverTimestamp}
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut}
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+/* ====== الإعدادات ====== */
+const firebaseConfig = {
+  apiKey: "AIzaSyBwAd1hNv-GH9Bx-rrST3LdxHZdFnu4Kkg",
+  authDomain: "phantasy-store.firebaseapp.com",
+  projectId: "phantasy-store",
+  appId: "1:316469287472:web:f54561502ce8a7e9096bf5"
+};
+const WHATSAPP = "249907753661";
+const CUR = "جنيه";
+const CITIES = {"الخرطوم":0,"أم درمان":0,"بحري":0,"مدني":0,"أخرى":0};
+const PAY = ["كاش عند الاستلام","تحويل بنكك"];
+/* ======================= */
+
+const db = getFirestore(initializeApp(firebaseConfig));
+const auth = getAuth();
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const safeImg = u => /^https:\/\//.test(u || "") ? u : "";
+const money = n => `${Number(n).toLocaleString("ar-EG")} ${CUR}`;
+const STATUS = ["تم استلام الطلب","قيد التجهيز","تم الشحن","تم التسليم"];
+
+let gifts = [], orders = [], user = null;
+let cat = "", term = "", sort = "", tab = "orders", editId = null;
+let cart = [];
+try { cart = JSON.parse(localStorage.getItem("cart")) || []; } catch { cart = []; }
+const saveCart = () => { try { localStorage.setItem("cart", JSON.stringify(cart)); } catch {} drawCartN(); };
+const drawCartN = () => $("#cartN").textContent = cart.reduce((s, i) => s + i.qty, 0);
+
+function toast(m){ const t = $("#toast"); t.textContent = m; t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 2200); }
+function openSheet(html){ $("#panel").innerHTML = html; $("#sheet").hidden = false; }
+function closeSheet(){ $("#sheet").hidden = true; }
+const cats = () => [...new Set(gifts.map(g => g.category).filter(Boolean))];
+
+/* ---------- البيانات ---------- */
+onSnapshot(query(collection(db, "gifts"), orderBy("createdAt", "desc")), s => {
+  gifts = s.docs.map(d => ({id: d.id, ...d.data()}));
+  drawStore(); if (user && tab === "gifts") drawAdmin();
+}, err => { console.error(err); $("#grid").innerHTML = `<p class="empty">تعذر الاتصال بقاعدة البيانات: ${esc(err.code || err.message)}</p>`; });
+
+let unsubOrders = null;
+onAuthStateChanged(auth, u => {
+  user = u;
+  if (unsubOrders) { unsubOrders(); unsubOrders = null; }
+  if (u) unsubOrders = onSnapshot(query(collection(db, "orders"), orderBy("createdAt", "desc")),
+    s => { orders = s.docs.map(d => ({id: d.id, ...d.data()})); drawAdmin(); });
+  drawAdmin();
+});
+
+/* ---------- المتجر ---------- */
+function drawStore(){
+  const cs = cats();
+  if (cat && !cs.includes(cat)) cat = "";
+  $("#pills").innerHTML = [`<button class="pill ${!cat ? "on" : ""}" data-act="cat" data-v="">الكل</button>`]
+    .concat(cs.map(c => `<button class="pill ${c === cat ? "on" : ""}" data-act="cat" data-v="${esc(c)}">${esc(c)}</button>`)).join("");
+  let list = gifts.filter(g => (!cat || g.category === cat) && (g.name + " " + (g.desc || "")).includes(term));
+  if (sort) list = [...list].sort((a, b) => sort === "asc" ? a.price - b.price : b.price - a.price);
+  $("#grid").innerHTML = list.length ? list.map(g => `
+    <article class="card">
+      ${safeImg(g.image) ? `<img src="${esc(safeImg(g.image))}" alt="${esc(g.name)}" loading="lazy">` : `<img alt="">`}
+      <div class="b"><h3>${esc(g.name)}</h3><p>${esc(g.desc)}</p></div>
+      <div class="f"><span class="price">${money(g.price)}</span>
+      ${g.soldOut ? `<span style="color:var(--muted);font-size:.8rem">نفدت</span>` : `<button class="btn sm" data-act="add" data-id="${esc(g.id)}">أضف</button>`}</div>
+    </article>`).join("") : `<p class="empty">لا توجد هدايا مطابقة.</p>`;
+}
+$("#q").addEventListener("input", e => { term = e.target.value.trim(); drawStore(); });
+$("#sort").addEventListener("change", e => { sort = e.target.value; drawStore(); });
+
+/* ---------- السلة والطلب ---------- */
+const subtotal = () => cart.reduce((s, i) => s + i.price * i.qty, 0);
+
+function drawCart(){
+  if (!cart.length) return openSheet(`<h2>السلة</h2><p class="empty">السلة فارغة. اختر هدية من المتجر.</p><button class="btn alt" data-act="close">إغلاق</button>`);
+  openSheet(`<h2>إتمام الطلب</h2>
+  ${cart.map(i => `<div class="line"><span>${esc(i.name)}<br><small>${money(i.price)}</small></span>
+    <span class="qty"><button data-act="dec" data-id="${esc(i.id)}" aria-label="إنقاص">−</button><b>${i.qty}</b><button data-act="inc" data-id="${esc(i.id)}" aria-label="زيادة">+</button></span></div>`).join("")}
+  <form id="orderForm">
+    <label for="oName">الاسم</label><input id="oName" required minlength="3" maxlength="60" autocomplete="name">
+    <label for="oPhone">رقم الهاتف</label><input id="oPhone" required inputmode="tel" pattern="[0-9+ ]{9,15}" autocomplete="tel">
+    <label for="oCity">المدينة</label><select id="oCity">${Object.keys(CITIES).map(c => `<option>${esc(c)}</option>`).join("")}</select>
+    <label for="oAddr">العنوان</label><textarea id="oAddr" required minlength="4" maxlength="200" rows="2"></textarea>
+    <label for="oPay">طريقة الدفع</label><select id="oPay">${PAY.map(p => `<option>${esc(p)}</option>`).join("")}</select>
+    <p class="line"><span>المجموع</span><b id="oSub">${money(subtotal())}</b></p>
+    <p class="line"><span>التوصيل</span><b id="oShip"></b></p>
+    <p class="line"><span>الإجمالي</span><b id="oTotal" class="price"></b></p>
+    <div class="row" style="margin-top:.7rem"><button class="btn" style="flex:1">أرسل الطلب عبر واتساب</button><button type="button" class="btn alt" data-act="close">رجوع</button></div>
+    <p class="err" id="oErr"></p>
+  </form>`);
+  const calc = () => { const s = CITIES[$("#oCity").value] || 0; $("#oShip").textContent = s ? money(s) : "يُحدد عند التواصل"; $("#oTotal").textContent = money(subtotal() + s); };
+  $("#oCity").addEventListener("change", calc); calc();
+  $("#orderForm").addEventListener("submit", submitOrder);
+}
+
+async function submitOrder(e){
+  e.preventDefault();
+  const btn = e.target.querySelector(".btn"); btn.disabled = true;
+  const ship = CITIES[$("#oCity").value] || 0;
+  const order = {
+    items: cart.map(i => ({name: i.name, price: i.price, qty: i.qty})),
+    subtotal: subtotal(), shipping: ship, total: subtotal() + ship,
+    customer: {name: $("#oName").value.trim(), phone: $("#oPhone").value.trim(), city: $("#oCity").value, address: $("#oAddr").value.trim()},
+    payment: $("#oPay").value, status: STATUS[0], createdAt: serverTimestamp()
+  };
+  try {
+    const ref = await addDoc(collection(db, "orders"), order);
+    const code = ref.id.slice(0, 6).toUpperCase();
+    const msg = `طلب جديد #${code}\n` + order.items.map(i => `• ${i.name} × ${i.qty}`).join("\n") +
+      `\nالإجمالي: ${order.total} ${CUR}\nالدفع: ${order.payment}\nالاسم: ${order.customer.name}\nالهاتف: ${order.customer.phone}\nالمدينة: ${order.customer.city}\nالعنوان: ${order.customer.address}`;
+    cart = []; saveCart(); closeSheet(); toast(`تم إرسال الطلب #${code}`);
+    window.open(`https://wa.me/${WHATSAPP}?text=${encodeURIComponent(msg)}`, "_blank");
+  } catch {
+    btn.disabled = false;
+    $("#oErr").textContent = "تعذر إرسال الطلب. تحقق من الاتصال وحاول مرة أخرى.";
+  }
+}
+
+/* ---------- لوحة المدير (الرابط: #admin) ---------- */
+function drawAdmin(){
+  const box = $("#admin");
+  const on = location.hash === "#admin";
+  box.hidden = !on; $("#store").hidden = on;
+  if (!on) return;
+  if (!user) {
+    box.innerHTML = `<div class="box" style="max-width:380px;margin:1rem auto"><h2>دخول المدير</h2>
+      <form id="loginForm"><label for="lEmail">البريد الإلكتروني</label><input id="lEmail" type="email" required autocomplete="username">
+      <label for="lPass">كلمة السر</label><input id="lPass" type="password" required autocomplete="current-password">
+      <button class="btn" style="margin-top:.7rem;width:100%">دخول</button><p class="err" id="lErr"></p></form></div>`;
+    $("#loginForm").addEventListener("submit", async e => {
+      e.preventDefault();
+      try { await signInWithEmailAndPassword(auth, $("#lEmail").value, $("#lPass").value); }
+      catch { $("#lErr").textContent = "البريد أو كلمة السر غير صحيحة."; }
+    });
+    return;
+  }
+  const head = `<div class="row" style="justify-content:space-between"><div class="tabs">
+    <button class="btn ${tab === "orders" ? "" : "alt"}" data-act="tab" data-v="orders">الطلبات (${orders.length})</button>
+    <button class="btn ${tab === "gifts" ? "" : "alt"}" data-act="tab" data-v="gifts">الهدايا</button></div>
+    <button class="btn red sm" data-act="logout">خروج</button></div>`;
+  box.innerHTML = head + (tab === "orders" ? adminOrders() : adminGifts());
+  const f = $("#giftForm"); if (f) f.addEventListener("submit", saveGift);
+}
+
+function adminOrders(){
+  if (!orders.length) return `<p class="empty">لا توجد طلبات بعد.</p>`;
+  return orders.map(o => `<div class="box">
+    <div class="line"><b>#${esc(o.id.slice(0, 6).toUpperCase())} · ${esc(o.customer?.name)}</b><span class="price">${money(o.total)}</span></div>
+    <p>${(o.items || []).map(i => `${esc(i.name)} × ${i.qty}`).join("، ")}</p>
+    <p style="color:var(--muted);font-size:.85rem">${esc(o.customer?.phone)} · ${esc(o.customer?.city)} · ${esc(o.customer?.address)}<br>الدفع: ${esc(o.payment)}</p>
+    <div class="row" style="margin-top:.5rem"><select data-act="status" data-id="${esc(o.id)}">${STATUS.map(s => `<option ${s === o.status ? "selected" : ""}>${s}</option>`).join("")}</select>
+    <button class="btn red sm" data-act="delOrder" data-id="${esc(o.id)}">حذف</button></div></div>`).join("");
+}
+
+function adminGifts(){
+  const g = gifts.find(x => x.id === editId) || {};
+  return `<form id="giftForm" class="box"><b>${editId ? "تعديل هدية" : "إضافة هدية"}</b>
+    <label for="gName">الاسم</label><input id="gName" required value="${esc(g.name)}">
+    <label for="gCat">التصنيف</label><input id="gCat" required list="catList" value="${esc(g.category)}"><datalist id="catList">${cats().map(c => `<option value="${esc(c)}">`).join("")}</datalist>
+    <label for="gPrice">السعر</label><input id="gPrice" type="number" min="1" required value="${esc(g.price)}">
+    <label for="gDesc">الوصف</label><input id="gDesc" value="${esc(g.desc)}">
+    <label for="gImg">رابط الصورة (https)</label><input id="gImg" type="url" pattern="https://.*" value="${esc(g.image)}">
+    <label><input type="checkbox" id="gSold" style="width:auto" ${g.soldOut ? "checked" : ""}> نفدت الكمية</label>
+    <div class="row" style="margin-top:.6rem"><button class="btn">${editId ? "حفظ التعديل" : "إضافة"}</button>${editId ? `<button type="button" class="btn alt" data-act="cancelEdit">إلغاء</button>` : ""}</div></form>
+    ${gifts.map(x => `<div class="box line"><span>${esc(x.name)} · ${money(x.price)}${x.soldOut ? " · نفدت" : ""}<br><small>${esc(x.category)}</small></span>
+      <span><button class="btn alt sm" data-act="edit" data-id="${esc(x.id)}">تعديل</button> <button class="btn red sm" data-act="delGift" data-id="${esc(x.id)}">حذف</button></span></div>`).join("")}`;
+}
+
+async function saveGift(e){
+  e.preventDefault();
+  const data = {name: $("#gName").value.trim(), category: $("#gCat").value.trim(), price: Number($("#gPrice").value),
+    desc: $("#gDesc").value.trim(), image: $("#gImg").value.trim(), soldOut: $("#gSold").checked};
+  try {
+    if (editId) await updateDoc(doc(db, "gifts", editId), data);
+    else await addDoc(collection(db, "gifts"), {...data, createdAt: serverTimestamp()});
+    toast(editId ? "تم حفظ التعديل" : "تمت إضافة الهدية"); editId = null; drawAdmin();
+  } catch { toast("تعذر الحفظ. تأكد أنك مسجّل كمدير"); }
+}
+
+/* ---------- الأحداث ---------- */
+document.addEventListener("click", async e => {
+  const el = e.target.closest("[data-act]"); if (!el) return;
+  const {act, id, v} = el.dataset;
+  if (act === "cart") drawCart();
+  else if (act === "close") closeSheet();
+  else if (act === "cat") { cat = v; drawStore(); }
+  else if (act === "add") {
+    const g = gifts.find(x => x.id === id); if (!g) return;
+    const it = cart.find(i => i.id === id);
+    if (it) it.qty++; else cart.push({id, name: g.name, price: g.price, qty: 1});
+    saveCart(); toast("أُضيفت إلى السلة");
+  }
+  else if (act === "inc" || act === "dec") {
+    const it = cart.find(i => i.id === id); if (!it) return;
+    it.qty += act === "inc" ? 1 : -1;
+    if (it.qty <= 0) cart = cart.filter(i => i.id !== id);
+    saveCart(); drawCart();
+  }
+  else if (act === "tab") { tab = v; editId = null; drawAdmin(); }
+  else if (act === "logout") signOut(auth);
+  else if (act === "edit") { editId = id; drawAdmin(); scrollTo(0, 0); }
+  else if (act === "cancelEdit") { editId = null; drawAdmin(); }
+  else if (act === "delGift" && confirm("حذف هذه الهدية؟")) deleteDoc(doc(db, "gifts", id)).catch(() => toast("تعذر الحذف"));
+  else if (act === "delOrder" && confirm("حذف هذا الطلب؟")) deleteDoc(doc(db, "orders", id)).catch(() => toast("تعذر الحذف"));
+});
+document.addEventListener("change", e => {
+  const el = e.target.closest('[data-act="status"]'); if (!el) return;
+  updateDoc(doc(db, "orders", el.dataset.id), {status: el.value}).then(() => toast("تم تحديث الحالة")).catch(() => toast("تعذر التحديث"));
+});
+$("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeSheet(); });
+addEventListener("hashchange", drawAdmin);
+drawStore(); drawCartN(); drawAdmin();
+</script>
+</body>
+</html>
+
