@@ -10,8 +10,8 @@
 body{background:var(--bg);color:var(--ink);font-size:15px;line-height:1.5}
 button,input,select,textarea{font:inherit}
 .nav{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid var(--line);padding:.6rem .9rem;display:flex;justify-content:space-between;align-items:center}
-.brand{font-weight:800;color:var(--brand);font-size:1.1rem}
-.btn{background:var(--brand);color:#fff;border:0;border-radius:10px;padding:.5rem .9rem;font-weight:700;cursor:pointer}
+.brand{font-weight:800;color:var(--brand);font-size:1.1rem;text-decoration:none}
+.btn{background:var(--brand);color:#fff;border:0;border-radius:10px;padding:.5rem .9rem;font-weight:700;cursor:pointer;display:inline-block}
 .btn.alt{background:#ede9fe;color:var(--brand)}.btn.red{background:#fee2e2;color:#be123c}.btn.sm{padding:.3rem .6rem;font-size:.8rem}
 .btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #a78bfa;outline-offset:1px}
 main{max-width:1000px;margin:0 auto;padding:.8rem}
@@ -37,6 +37,10 @@ label{display:block;font-size:.8rem;font-weight:700;margin:.5rem 0 .2rem}
 .box{background:#fff;border:1px solid var(--line);border-radius:12px;padding:.7rem;margin-bottom:.6rem}
 .tabs{display:flex;gap:.4rem;margin-bottom:.7rem}
 .err{color:#be123c;font-size:.85rem;margin-top:.4rem}
+.steps{display:flex;margin:.6rem 0 .2rem}
+.st{flex:1;text-align:center;font-size:.7rem;color:var(--muted)}
+.st i{display:block;width:22px;height:22px;margin:0 auto .2rem;border-radius:50%;background:#cbd5e1;line-height:22px;font-style:normal;color:#fff}
+.st.on{color:var(--brand);font-weight:700}.st.on i{background:var(--brand)}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:.5rem 1rem;border-radius:99px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:30}
 #toast.on{opacity:1}
 .empty{grid-column:1/-1;text-align:center;color:var(--muted);padding:1.5rem}
@@ -45,8 +49,8 @@ label{display:block;font-size:.8rem;font-weight:700;margin:.5rem 0 .2rem}
 </head>
 <body>
 <header class="nav">
-  <span class="brand">🎁 متجر الهدايا</span>
-  <button class="btn" data-act="cart">🛒 السلة (<span id="cartN">0</span>)</button>
+  <a class="brand" href="#">🎁 متجر الهدايا</a>
+  <span style="display:flex;gap:.4rem"><button class="btn alt" id="acctBtn" data-act="acct">دخول</button><button class="btn" data-act="cart">🛒 (<span id="cartN">0</span>)</button></span>
 </header>
 
 <main>
@@ -55,6 +59,7 @@ label{display:block;font-size:.8rem;font-weight:700;margin:.5rem 0 .2rem}
     <div class="pills" id="pills"></div>
     <div class="grid" id="grid"></div>
   </section>
+  <section id="mine" hidden></section>
   <section id="admin" hidden></section>
 </main>
 
@@ -64,9 +69,9 @@ label{display:block;font-size:.8rem;font-weight:700;margin:.5rem 0 .2rem}
 <script>addEventListener("error",function(e){var g=document.getElementById("grid");if(g)g.textContent="خطأ: "+(e.message||"فشل تحميل مكتبة Firebase")},true)</script>
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {getFirestore,collection,onSnapshot,addDoc,updateDoc,deleteDoc,doc,query,orderBy,serverTimestamp}
+import {getFirestore,collection,onSnapshot,addDoc,updateDoc,deleteDoc,doc,query,orderBy,where,serverTimestamp}
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut}
+import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,updateProfile,onAuthStateChanged,signOut}
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 /* ====== الإعدادات ====== */
@@ -76,6 +81,7 @@ const firebaseConfig = {
   projectId: "phantasy-store",
   appId: "1:316469287472:web:f54561502ce8a7e9096bf5"
 };
+const ADMIN = "pha222ntasy@gmail.com";
 const WHATSAPP = "249907753661";
 const CUR = "جنيه";
 const CITIES = {"الخرطوم":0,"أم درمان":0,"بحري":0,"مدني":0,"أخرى":0};
@@ -90,12 +96,13 @@ const safeImg = u => /^https:\/\//.test(u || "") ? u : "";
 const money = n => `${Number(n).toLocaleString("ar-EG")} ${CUR}`;
 const STATUS = ["تم استلام الطلب","قيد التجهيز","تم الشحن","تم التسليم"];
 
-let gifts = [], orders = [], user = null;
-let cat = "", term = "", sort = "", tab = "orders", editId = null;
+let gifts = [], orders = [], user = null, subs = [];
+let cat = "", term = "", sort = "", tab = "orders", editId = null, mode = "in", pending = false;
 let cart = [];
 try { cart = JSON.parse(localStorage.getItem("cart")) || []; } catch { cart = []; }
 const saveCart = () => { try { localStorage.setItem("cart", JSON.stringify(cart)); } catch {} drawCartN(); };
 const drawCartN = () => $("#cartN").textContent = cart.reduce((s, i) => s + i.qty, 0);
+const isAdmin = () => !!user && user.email === ADMIN;
 
 function toast(m){ const t = $("#toast"); t.textContent = m; t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 2200); }
 function openSheet(html){ $("#panel").innerHTML = html; $("#sheet").hidden = false; }
@@ -105,17 +112,27 @@ const cats = () => [...new Set(gifts.map(g => g.category).filter(Boolean))];
 /* ---------- البيانات ---------- */
 onSnapshot(query(collection(db, "gifts"), orderBy("createdAt", "desc")), s => {
   gifts = s.docs.map(d => ({id: d.id, ...d.data()}));
-  drawStore(); if (user && tab === "gifts") drawAdmin();
+  drawStore(); if (isAdmin() && tab === "gifts") drawAdmin();
 }, err => { console.error(err); $("#grid").innerHTML = `<p class="empty">تعذر الاتصال بقاعدة البيانات: ${esc(err.code || err.message)}</p>`; });
 
-let unsubOrders = null;
 onAuthStateChanged(auth, u => {
-  user = u;
-  if (unsubOrders) { unsubOrders(); unsubOrders = null; }
-  if (u) unsubOrders = onSnapshot(query(collection(db, "orders"), orderBy("createdAt", "desc")),
-    s => { orders = s.docs.map(d => ({id: d.id, ...d.data()})); drawAdmin(); });
-  drawAdmin();
+  user = u; subs.forEach(f => f()); subs = []; orders = [];
+  if (u) {
+    const q = isAdmin() ? query(collection(db, "orders"), orderBy("createdAt", "desc")) : query(collection(db, "orders"), where("uid", "==", u.uid));
+    subs.push(onSnapshot(q, s => { orders = s.docs.map(d => ({id: d.id, ...d.data()})); route(); }, e => console.error(e)));
+  }
+  route();
 });
+
+/* ---------- التنقل ---------- */
+function route(){
+  const h = location.hash;
+  $("#store").hidden = h === "#orders" || h === "#admin";
+  $("#mine").hidden = h !== "#orders";
+  $("#admin").hidden = h !== "#admin";
+  $("#acctBtn").textContent = user ? "حسابي" : "دخول";
+  drawMine(); drawAdmin();
+}
 
 /* ---------- المتجر ---------- */
 function drawStore(){
@@ -136,21 +153,70 @@ function drawStore(){
 $("#q").addEventListener("input", e => { term = e.target.value.trim(); drawStore(); });
 $("#sort").addEventListener("change", e => { sort = e.target.value; drawStore(); });
 
+/* ---------- الحساب ---------- */
+const AUTH_ERR = {"auth/email-already-in-use":"هذا البريد مسجّل من قبل. جرّب تسجيل الدخول.","auth/weak-password":"كلمة السر ضعيفة (6 أحرف على الأقل).","auth/invalid-credential":"البريد أو كلمة السر غير صحيحة.","auth/invalid-email":"البريد غير صحيح.","auth/too-many-requests":"محاولات كثيرة. انتظر قليلاً."};
+
+function drawLogin(){
+  const up = mode === "up";
+  openSheet(`<h2>${up ? "حساب جديد" : "تسجيل الدخول"}</h2>
+  <form id="authForm">${up ? `<label for="aName">الاسم</label><input id="aName" required minlength="3" maxlength="60" autocomplete="name">` : ""}
+  <label for="aEmail">البريد الإلكتروني</label><input id="aEmail" type="email" required autocomplete="username">
+  <label for="aPass">كلمة السر</label><input id="aPass" type="password" required minlength="6" autocomplete="${up ? "new-password" : "current-password"}">
+  <button class="btn" style="width:100%;margin-top:.7rem">${up ? "إنشاء الحساب" : "دخول"}</button><p class="err" id="aErr"></p></form>
+  <p style="margin-top:.6rem;text-align:center"><button class="btn alt sm" data-act="mode">${up ? "عندي حساب؟ سجّل الدخول" : "ما عندك حساب؟ سجّل الآن"}</button></p>`);
+  $("#authForm").addEventListener("submit", doAuth);
+}
+
+async function doAuth(e){
+  e.preventDefault();
+  const em = $("#aEmail").value.trim(), pw = $("#aPass").value;
+  try {
+    if (mode === "up") { const c = await createUserWithEmailAndPassword(auth, em, pw); await updateProfile(c.user, {displayName: $("#aName").value.trim()}); }
+    else await signInWithEmailAndPassword(auth, em, pw);
+    closeSheet(); toast("تم تسجيل الدخول");
+    if (pending) { pending = false; drawCart(); }
+  } catch (err) { $("#aErr").textContent = AUTH_ERR[err.code] || "تعذر تسجيل الدخول. حاول مرة أخرى."; }
+}
+
+function drawAcct(){
+  openSheet(`<h2>${esc(user.displayName || "حسابي")}</h2><p style="color:var(--muted);margin-bottom:.7rem">${esc(user.email)}</p>
+  <div class="row"><a class="btn" href="#orders" data-act="close" style="text-decoration:none">طلباتي</a><button class="btn red" data-act="logout">خروج</button></div>`);
+}
+
+/* ---------- طلباتي ---------- */
+function drawMine(){
+  if (location.hash !== "#orders") return;
+  const box = $("#mine");
+  if (!user) { box.innerHTML = `<div class="box"><h2>طلباتي</h2><p style="margin:.3rem 0 .7rem">سجّل الدخول لمتابعة طلباتك.</p><button class="btn" data-act="login">تسجيل الدخول</button></div>`; return; }
+  const mine = orders.filter(o => o.uid === user.uid).sort((a, b) => (b.createdAt?.seconds ?? 9e9) - (a.createdAt?.seconds ?? 9e9));
+  box.innerHTML = `<h2 style="margin-bottom:.6rem">طلباتي</h2>` + (mine.length ? mine.map(o => {
+    const k = STATUS.indexOf(o.status);
+    return `<div class="box"><div class="line"><b>#${esc(o.id.slice(0, 6).toUpperCase())}</b><span class="price">${money(o.total)}</span></div>
+    <small style="color:var(--muted)">${o.createdAt ? o.createdAt.toDate().toLocaleDateString("ar-EG") : ""}</small>
+    <p>${(o.items || []).map(i => `${esc(i.name)} × ${i.qty}`).join("، ")}</p>
+    <div class="steps">${STATUS.map((s, j) => `<div class="st ${j <= k ? "on" : ""}"><i>${j <= k ? "✓" : ""}</i>${s}</div>`).join("")}</div></div>`;
+  }).join("") : `<p class="empty">ما عندك طلبات بعد.</p>`);
+}
+
 /* ---------- السلة والطلب ---------- */
 const subtotal = () => cart.reduce((s, i) => s + i.price * i.qty, 0);
+const cartLines = () => cart.map(i => `<div class="line"><span>${esc(i.name)}<br><small>${money(i.price)}</small></span>
+  <span class="qty"><button data-act="dec" data-id="${esc(i.id)}" aria-label="إنقاص">−</button><b>${i.qty}</b><button data-act="inc" data-id="${esc(i.id)}" aria-label="زيادة">+</button></span></div>`).join("");
 
 function drawCart(){
   if (!cart.length) return openSheet(`<h2>السلة</h2><p class="empty">السلة فارغة. اختر هدية من المتجر.</p><button class="btn alt" data-act="close">إغلاق</button>`);
-  openSheet(`<h2>إتمام الطلب</h2>
-  ${cart.map(i => `<div class="line"><span>${esc(i.name)}<br><small>${money(i.price)}</small></span>
-    <span class="qty"><button data-act="dec" data-id="${esc(i.id)}" aria-label="إنقاص">−</button><b>${i.qty}</b><button data-act="inc" data-id="${esc(i.id)}" aria-label="زيادة">+</button></span></div>`).join("")}
+  if (!user) return openSheet(`<h2>إتمام الطلب</h2>${cartLines()}
+    <p class="line"><span>المجموع</span><b>${money(subtotal())}</b></p>
+    <p style="margin:.7rem 0">سجّل الدخول لإتمام الطلب ومتابعة حالته.</p>
+    <button class="btn" style="width:100%" data-act="loginCart">تسجيل الدخول / حساب جديد</button>`);
+  openSheet(`<h2>إتمام الطلب</h2>${cartLines()}
   <form id="orderForm">
-    <label for="oName">الاسم</label><input id="oName" required minlength="3" maxlength="60" autocomplete="name">
+    <label for="oName">الاسم</label><input id="oName" required minlength="3" maxlength="60" autocomplete="name" value="${esc(user.displayName)}">
     <label for="oPhone">رقم الهاتف</label><input id="oPhone" required inputmode="tel" pattern="[0-9+ ]{9,15}" autocomplete="tel">
     <label for="oCity">المدينة</label><select id="oCity">${Object.keys(CITIES).map(c => `<option>${esc(c)}</option>`).join("")}</select>
     <label for="oAddr">العنوان</label><textarea id="oAddr" required minlength="4" maxlength="200" rows="2"></textarea>
     <label for="oPay">طريقة الدفع</label><select id="oPay">${PAY.map(p => `<option>${esc(p)}</option>`).join("")}</select>
-    <p class="line"><span>المجموع</span><b id="oSub">${money(subtotal())}</b></p>
+    <p class="line"><span>المجموع</span><b>${money(subtotal())}</b></p>
     <p class="line"><span>التوصيل</span><b id="oShip"></b></p>
     <p class="line"><span>الإجمالي</span><b id="oTotal" class="price"></b></p>
     <div class="row" style="margin-top:.7rem"><button class="btn" style="flex:1">أرسل الطلب عبر واتساب</button><button type="button" class="btn alt" data-act="close">رجوع</button></div>
@@ -166,6 +232,7 @@ async function submitOrder(e){
   const btn = e.target.querySelector(".btn"); btn.disabled = true;
   const ship = CITIES[$("#oCity").value] || 0;
   const order = {
+    uid: user.uid, email: user.email,
     items: cart.map(i => ({name: i.name, price: i.price, qty: i.qty})),
     subtotal: subtotal(), shipping: ship, total: subtotal() + ship,
     customer: {name: $("#oName").value.trim(), phone: $("#oPhone").value.trim(), city: $("#oCity").value, address: $("#oAddr").value.trim()},
@@ -177,6 +244,7 @@ async function submitOrder(e){
     const msg = `طلب جديد #${code}\n` + order.items.map(i => `• ${i.name} × ${i.qty}`).join("\n") +
       `\nالإجمالي: ${order.total} ${CUR}\nالدفع: ${order.payment}\nالاسم: ${order.customer.name}\nالهاتف: ${order.customer.phone}\nالمدينة: ${order.customer.city}\nالعنوان: ${order.customer.address}`;
     cart = []; saveCart(); closeSheet(); toast(`تم إرسال الطلب #${code}`);
+    location.hash = "#orders";
     window.open(`https://wa.me/${WHATSAPP}?text=${encodeURIComponent(msg)}`, "_blank");
   } catch {
     btn.disabled = false;
@@ -186,20 +254,12 @@ async function submitOrder(e){
 
 /* ---------- لوحة المدير (الرابط: #admin) ---------- */
 function drawAdmin(){
+  if (location.hash !== "#admin") return;
   const box = $("#admin");
-  const on = location.hash === "#admin";
-  box.hidden = !on; $("#store").hidden = on;
-  if (!on) return;
-  if (!user) {
-    box.innerHTML = `<div class="box" style="max-width:380px;margin:1rem auto"><h2>دخول المدير</h2>
-      <form id="loginForm"><label for="lEmail">البريد الإلكتروني</label><input id="lEmail" type="email" required autocomplete="username">
-      <label for="lPass">كلمة السر</label><input id="lPass" type="password" required autocomplete="current-password">
-      <button class="btn" style="margin-top:.7rem;width:100%">دخول</button><p class="err" id="lErr"></p></form></div>`;
-    $("#loginForm").addEventListener("submit", async e => {
-      e.preventDefault();
-      try { await signInWithEmailAndPassword(auth, $("#lEmail").value, $("#lPass").value); }
-      catch { $("#lErr").textContent = "البريد أو كلمة السر غير صحيحة."; }
-    });
+  if (!isAdmin()) {
+    box.innerHTML = `<div class="box" style="max-width:380px;margin:1rem auto"><h2>لوحة المدير</h2>
+      <p style="margin:.4rem 0 .7rem">${user ? "هذا الحساب ليس حساب المدير." : "سجّل الدخول بحساب المدير."}</p>
+      <button class="btn" data-act="${user ? "logout" : "login"}">${user ? "خروج" : "تسجيل الدخول"}</button></div>`;
     return;
   }
   const head = `<div class="row" style="justify-content:space-between"><div class="tabs">
@@ -246,11 +306,16 @@ async function saveGift(e){
 }
 
 /* ---------- الأحداث ---------- */
-document.addEventListener("click", async e => {
+document.addEventListener("click", e => {
   const el = e.target.closest("[data-act]"); if (!el) return;
   const {act, id, v} = el.dataset;
   if (act === "cart") drawCart();
   else if (act === "close") closeSheet();
+  else if (act === "acct") user ? drawAcct() : (mode = "in", drawLogin());
+  else if (act === "login") { mode = "in"; drawLogin(); }
+  else if (act === "loginCart") { pending = true; mode = "in"; drawLogin(); }
+  else if (act === "mode") { mode = mode === "in" ? "up" : "in"; drawLogin(); }
+  else if (act === "logout") { signOut(auth); closeSheet(); }
   else if (act === "cat") { cat = v; drawStore(); }
   else if (act === "add") {
     const g = gifts.find(x => x.id === id); if (!g) return;
@@ -265,7 +330,6 @@ document.addEventListener("click", async e => {
     saveCart(); drawCart();
   }
   else if (act === "tab") { tab = v; editId = null; drawAdmin(); }
-  else if (act === "logout") signOut(auth);
   else if (act === "edit") { editId = id; drawAdmin(); scrollTo(0, 0); }
   else if (act === "cancelEdit") { editId = null; drawAdmin(); }
   else if (act === "delGift" && confirm("حذف هذه الهدية؟")) deleteDoc(doc(db, "gifts", id)).catch(() => toast("تعذر الحذف"));
@@ -276,9 +340,8 @@ document.addEventListener("change", e => {
   updateDoc(doc(db, "orders", el.dataset.id), {status: el.value}).then(() => toast("تم تحديث الحالة")).catch(() => toast("تعذر التحديث"));
 });
 $("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeSheet(); });
-addEventListener("hashchange", drawAdmin);
-drawStore(); drawCartN(); drawAdmin();
+addEventListener("hashchange", route);
+drawStore(); drawCartN(); route();
 </script>
 </body>
 </html>
-
